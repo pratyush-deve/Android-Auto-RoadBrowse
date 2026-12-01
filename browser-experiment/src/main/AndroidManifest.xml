@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+        Phase 0.7 Direct Embedded Browser Launch Experiment:
+        - Normal phone entry point: BrowserExperimentActivity (LAUNCHER)
+        - Separate Android Auto probe entry point: CarBrowserLauncherActivity (CAR_LAUNCHER)
+        - No appCategory spoofing (never disguised as game or media).
+        - Hardware acceleration enabled for smooth WebView rendering.
+    -->
+    <application
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:label="RoadBrowse Browser Exp"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".BrowserExperimentActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:exported="true"
+            android:label="RoadBrowse Browser Exp"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".CarBrowserLauncherActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:exported="true"
+            android:label="RoadBrowse AA Browser"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>
