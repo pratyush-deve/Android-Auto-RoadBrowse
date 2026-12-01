@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.SslErrorHandler
@@ -17,9 +19,17 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,55 +41,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -88,20 +79,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 private val BgCharcoal = Color(0xFF0D1015)
-private val SurfaceCharcoal = Color(0xFF141820)
-private val ElevatedCharcoal = Color(0xFF1D232E)
-private val BorderCharcoal = Color(0xFF2B3444)
+private val MenuSurface = Color(0xFF1A202B)
+private val MenuBorder = Color(0xFF2B3444)
 private val AccentBlue = Color(0xFF38BDF8)
-private val SecureTeal = Color(0xFF2DD4BF)
 private val TextLight = Color(0xFFF1F5F9)
 private val TextMuted = Color(0xFF94A3B8)
 
-private const val MAX_TABS = 4
-
 /**
- * Phase 1 Premium Automotive Browser UI.
- * Optimized for 800x400 Android Auto DHU and landscape head-unit displays
- * while preserving single-Activity WebView rendering.
+ * Phase 1.3 Minimal Single-Tab Browser:
+ * - Google-inspired Home screen (RoadBrowse + one search/address bar)
+ * - Single active WebView instance occupying maximum screen area
+ * - Horizontal expanding navigation bar with 4 actions: Back, Forward, Refresh/Stop, Fullscreen
+ * - Synchronized WebView history state across standard loads, redirects, and SPA navigation
  */
 @Composable
 fun AutomotiveBrowserScreen(
@@ -111,92 +100,79 @@ fun AutomotiveBrowserScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val focusManager = LocalFocusManager.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    var nextTabId by remember { mutableLongStateOf(2L) }
-    val tabs = remember { mutableStateListOf(BrowserTab(id = 1L)) }
-    var activeTabId by remember { mutableLongStateOf(1L) }
-    val webViews = remember { mutableStateMapOf<Long, WebView>() }
-
-    val bookmarks = remember {
-        mutableStateListOf<BookmarkItem>().apply {
-            addAll(AutomotiveBrowserDefaults.initialBookmarks)
-        }
-    }
-    val recentSites = remember { mutableStateListOf<RecentSite>() }
-
-    var addressInput by remember { mutableStateOf("") }
-    var addressFocused by remember { mutableStateOf(false) }
+    var isHome by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(false) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+    var currentUrl by remember { mutableStateOf("") }
     var isFullscreen by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
-    var showTabsBar by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
 
-    // HTML5 fullscreen custom view state
+    val prefs = remember {
+        context.getSharedPreferences("roadbrowse_search_history", Context.MODE_PRIVATE)
+    }
+    var previousSearches by remember {
+        mutableStateOf(
+            (prefs.getString("queries", "") ?: "")
+                .split("\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        )
+    }
+
+    fun saveSearchHistory(updated: List<String>) {
+        previousSearches = updated
+        prefs.edit().putString("queries", updated.joinToString("\n")).apply()
+    }
+
+    fun recordSearch(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+        val updated = (listOf(trimmed) + previousSearches.filterNot { it.equals(trimmed, ignoreCase = true) }).take(8)
+        saveSearchHistory(updated)
+    }
+
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
-    val activeWebView = webViews[activeTab.id]
-
-    LaunchedEffect(activeTab.id, activeTab.url, activeTab.isHome, addressFocused) {
-        if (!addressFocused) {
-            addressInput = if (activeTab.isHome) "" else activeTab.url
-        }
-    }
-
-    fun updateTab(tabId: Long, transform: (BrowserTab) -> BrowserTab) {
-        val idx = tabs.indexOfFirst { it.id == tabId }
-        if (idx >= 0) {
-            tabs[idx] = transform(tabs[idx])
-        }
-    }
-
-    fun recordRecentSite(url: String, title: String) {
-        if (!UrlNavigator.isSupportedScheme(url.substringBefore(":"))) return
-        recentSites.removeAll { it.url == url }
-        recentSites.add(0, RecentSite(title = title.ifBlank { UrlNavigator.extractTitleOrHost(url) }, url = url, visitedAtMs = System.currentTimeMillis()))
-        if (recentSites.size > 10) {
-            recentSites.removeAt(recentSites.lastIndex)
-        }
-    }
-
-    fun getOrCreateWebView(tabId: Long): WebView {
-        webViews[tabId]?.let { return it }
-        val created = createSecureWebView(
+    val webView = remember {
+        createSingleWebView(
             context = context,
-            onProgress = { pct -> updateTab(tabId) { it.copy(progress = pct) } },
-            onTitle = { title -> updateTab(tabId) { it.copy(title = title) } },
-            onStarted = { url, back, fwd ->
+            mainHandler = mainHandler,
+            onProgress = { pct, back, fwd, url ->
+                canGoBack = back
+                canGoForward = fwd
+                if (!url.isNullOrBlank()) currentUrl = url
+                if (pct >= 100) {
+                    isLoading = false
+                }
+            },
+            onStarted = { back, fwd, url ->
+                isLoading = true
                 errorBanner = null
-                updateTab(tabId) {
-                    it.copy(
-                        url = url ?: it.url,
-                        isHome = false,
-                        isLoading = true,
-                        canGoBack = back,
-                        canGoForward = fwd
-                    )
-                }
+                canGoBack = back
+                canGoForward = fwd
+                if (!url.isNullOrBlank()) currentUrl = url
             },
-            onFinished = { url, title, back, fwd ->
-                val finalUrl = url ?: tabs.firstOrNull { it.id == tabId }?.url.orEmpty()
-                updateTab(tabId) {
-                    it.copy(
-                        url = finalUrl,
-                        title = title?.takeIf { t -> t.isNotBlank() } ?: UrlNavigator.extractTitleOrHost(finalUrl),
-                        isLoading = false,
-                        canGoBack = back,
-                        canGoForward = fwd
-                    )
-                }
-                if (finalUrl.startsWith("http")) {
-                    recordRecentSite(finalUrl, title ?: UrlNavigator.extractTitleOrHost(finalUrl))
-                }
+            onHistoryUpdated = { back, fwd, url ->
+                canGoBack = back
+                canGoForward = fwd
+                if (!url.isNullOrBlank()) currentUrl = url
             },
-            onError = { msg ->
+            onFinished = { back, fwd, url ->
+                isLoading = false
+                canGoBack = back
+                canGoForward = fwd
+                if (!url.isNullOrBlank()) currentUrl = url
+            },
+            onError = { msg, back, fwd ->
+                isLoading = false
+                canGoBack = back
+                canGoForward = fwd
                 errorBanner = msg
-                updateTab(tabId) { it.copy(isLoading = false) }
             },
             onShowCustomView = { view, callback ->
                 customFullscreenView = view
@@ -207,97 +183,75 @@ fun AutomotiveBrowserScreen(
                 customFullscreenCallback = null
             }
         )
-        webViews[tabId] = created
-        return created
     }
 
-    fun navigateInActiveTab(rawInput: String) {
-        focusManager.clearFocus()
+    fun syncHistoryFromWebView() {
+        canGoBack = webView.canGoBack()
+        canGoForward = webView.canGoForward()
+        webView.url?.let { if (it.isNotBlank()) currentUrl = it }
+    }
+
+    fun navigateTo(rawInput: String) {
         val resolved = UrlNavigator.resolveInput(rawInput)
         if (resolved == null) {
             errorBanner = "Blocked unsupported URI scheme. Only http:// and https:// are allowed."
             return
         }
         errorBanner = null
-        val targetId = activeTab.id
-        updateTab(targetId) { it.copy(url = resolved, isHome = false, isLoading = true) }
-        addressInput = resolved
-        getOrCreateWebView(targetId).loadUrl(resolved)
+        recordSearch(rawInput)
+        isHome = false
+        isLoading = true
+        currentUrl = resolved
+        webView.loadUrl(resolved)
     }
 
-    fun openNewTab() {
-        focusManager.clearFocus()
-        if (tabs.size >= MAX_TABS) {
-            // Reuse oldest non-active or switch to home cleanly
-            val targetId = activeTab.id
-            updateTab(targetId) {
-                it.copy(title = "New Tab", url = UrlNavigator.HOME_SENTINEL, isHome = true, isLoading = false)
-            }
-            addressInput = ""
-            return
+    fun navigateBack(): Boolean {
+        if (!isHome && webView.canGoBack()) {
+            webView.goBack()
+            syncHistoryFromWebView()
+            return true
         }
-        val newId = nextTabId++
-        tabs.add(BrowserTab(id = newId))
-        activeTabId = newId
-        addressInput = ""
+        return false
     }
 
-    fun closeTab(tabId: Long) {
-        if (tabs.size <= 1) {
-            updateTab(tabId) {
-                it.copy(title = "New Tab", url = UrlNavigator.HOME_SENTINEL, isHome = true, isLoading = false)
-            }
-            webViews.remove(tabId)?.apply {
-                stopLoading()
-                destroy()
-            }
-            return
+    fun navigateForward(): Boolean {
+        if (!isHome && webView.canGoForward()) {
+            webView.goForward()
+            syncHistoryFromWebView()
+            return true
         }
-        val index = tabs.indexOfFirst { it.id == tabId }
-        tabs.removeAll { it.id == tabId }
-        webViews.remove(tabId)?.apply {
-            stopLoading()
-            destroy()
-        }
-        if (activeTabId == tabId) {
-            val fallback = tabs[(index - 1).coerceAtLeast(0)]
-            activeTabId = fallback.id
-        }
+        return false
     }
 
-    // Handle HTML5 custom fullscreen view or WebView back history first
-    BackHandler(enabled = customFullscreenView != null || isFullscreen || (!activeTab.isHome && activeTab.canGoBack)) {
+    BackHandler(enabled = customFullscreenView != null || menuExpanded || isFullscreen || (!isHome && canGoBack)) {
         when {
             customFullscreenView != null -> {
                 customFullscreenCallback?.onCustomViewHidden()
                 customFullscreenView = null
                 customFullscreenCallback = null
             }
+            menuExpanded -> menuExpanded = false
             isFullscreen -> isFullscreen = false
-            !activeTab.isHome && activeWebView?.canGoBack() == true -> activeWebView.goBack()
+            else -> navigateBack()
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, webView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> webViews.values.forEach { it.onResume() }
-                Lifecycle.Event.ON_PAUSE -> webViews.values.forEach { it.onPause() }
+                Lifecycle.Event.ON_RESUME -> webView.onResume()
+                Lifecycle.Event.ON_PAUSE -> webView.onPause()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            webViews.values.forEach { wv ->
-                wv.stopLoading()
-                wv.destroy()
-            }
-            webViews.clear()
+            webView.stopLoading()
+            webView.destroy()
         }
     }
 
-    // If a website requested HTML5 fullscreen (e.g. video), render it full-bleed inside the same Activity
     if (customFullscreenView != null) {
         Box(
             modifier = modifier
@@ -332,377 +286,240 @@ fun AutomotiveBrowserScreen(
         return
     }
 
-    val isBookmarked = !activeTab.isHome && bookmarks.any { it.url == activeTab.url }
-
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(BgCharcoal)
     ) {
-        // Compact 50dp horizontal automotive toolbar (hidden in fullscreen mode)
-        AnimatedVisibility(visible = !isFullscreen) {
-            Surface(
-                color = SurfaceCharcoal,
-                border = BorderStroke(1.dp, BorderCharcoal)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            errorBanner?.let { message ->
+                Surface(
+                    color = Color(0xFF3B1519),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ToolbarIconButton(
-                            onClick = { activeWebView?.goBack() },
-                            enabled = !activeTab.isHome && activeTab.canGoBack,
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            description = "Back"
+                        Text(
+                            text = message,
+                            color = Color(0xFFFECACA),
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
                         )
-                        ToolbarIconButton(
-                            onClick = { activeWebView?.goForward() },
-                            enabled = !activeTab.isHome && activeTab.canGoForward,
-                            icon = Icons.AutoMirrored.Filled.ArrowForward,
-                            description = "Forward"
-                        )
-                        ToolbarIconButton(
-                            onClick = {
-                                if (activeTab.isHome) {
-                                    navigateInActiveTab(UrlNavigator.HOME_URL)
-                                } else if (activeTab.isLoading) {
-                                    activeWebView?.stopLoading()
-                                } else {
-                                    activeWebView?.reload()
+                        if (!isHome) {
+                            TextButton(
+                                onClick = {
+                                    errorBanner = null
+                                    isLoading = true
+                                    webView.reload()
                                 }
-                            },
-                            enabled = true,
-                            icon = if (activeTab.isLoading) Icons.Default.Close else Icons.Default.Refresh,
-                            description = if (activeTab.isLoading) "Stop" else "Reload"
-                        )
-
-                        // Rounded Address & Search Field
-                        Surface(
-                            color = ElevatedCharcoal,
-                            shape = RoundedCornerShape(19.dp),
-                            border = BorderStroke(
-                                width = if (addressFocused) 1.5.dp else 1.dp,
-                                color = if (addressFocused) AccentBlue else BorderCharcoal
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val httpsActive = !activeTab.isHome && UrlNavigator.isHttps(activeTab.url)
-                                Icon(
-                                    imageVector = if (httpsActive) Icons.Default.Lock else Icons.Default.Public,
-                                    contentDescription = if (httpsActive) "HTTPS Secure" else "Web",
-                                    tint = if (httpsActive) SecureTeal else TextMuted,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (addressInput.isEmpty()) {
-                                        Text(
-                                            text = "Search or enter URL",
-                                            color = TextMuted,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = addressInput,
-                                        onValueChange = { addressInput = it },
-                                        singleLine = true,
-                                        textStyle = TextStyle(color = TextLight, fontSize = 13.sp),
-                                        cursorBrush = SolidColor(AccentBlue),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                        keyboardActions = KeyboardActions(
-                                            onGo = { navigateInActiveTab(addressInput) }
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { addressFocused = it.isFocused }
-                                    )
-                                }
-                                if (addressFocused && addressInput.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { addressInput = "" },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Clear",
-                                            tint = TextMuted,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
+                                Text("Retry", color = AccentBlue, fontSize = 12.sp)
                             }
                         }
-
-                        // Compact Go button
-                        Surface(
-                            color = AccentBlue,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .height(38.dp)
-                                .clickable { navigateInActiveTab(addressInput) }
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            ) {
-                                Text(
-                                    text = "Go",
-                                    color = BgCharcoal,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                        TextButton(onClick = { errorBanner = null }) {
+                            Text("Dismiss", color = Color(0xFFFECACA), fontSize = 12.sp)
                         }
-
-                        // New Tab button
-                        ToolbarIconButton(
-                            onClick = { openNewTab() },
-                            enabled = true,
-                            icon = Icons.Default.Add,
-                            description = "New Tab"
-                        )
-
-                        // More Options menu
-                        Box {
-                            ToolbarIconButton(
-                                onClick = { showMoreMenu = true },
-                                enabled = true,
-                                icon = Icons.Default.MoreVert,
-                                description = "More Options"
-                            )
-                            DropdownMenu(
-                                expanded = showMoreMenu,
-                                onDismissRequest = { showMoreMenu = false },
-                                containerColor = ElevatedCharcoal
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Home", color = TextLight) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Home, contentDescription = null, tint = AccentBlue)
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        updateTab(activeTab.id) {
-                                            it.copy(title = "New Tab", url = UrlNavigator.HOME_SENTINEL, isHome = true, isLoading = false)
-                                        }
-                                        addressInput = ""
-                                    }
-                                )
-                                if (!activeTab.isHome) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (isBookmarked) "Remove Bookmark" else "Bookmark Page",
-                                                color = TextLight
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                                contentDescription = null,
-                                                tint = AccentBlue
-                                            )
-                                        },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            if (isBookmarked) {
-                                                bookmarks.removeAll { it.url == activeTab.url }
-                                            } else {
-                                                bookmarks.add(0, BookmarkItem(activeTab.title, activeTab.url))
-                                            }
-                                        }
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Fullscreen", color = TextLight) },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Fullscreen, contentDescription = null, tint = AccentBlue)
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        isFullscreen = true
-                                    }
-                                )
-                                if (tabs.size > 1) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (showTabsBar) "Hide Tabs" else "Show Tabs (${tabs.size})", color = TextLight) },
-                                        onClick = {
-                                            showMoreMenu = false
-                                            showTabsBar = !showTabsBar
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Optional compact tab strip (only shown if multiple tabs exist and toggled or >1 tab)
-                    AnimatedVisibility(visible = tabs.size > 1 && showTabsBar) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(BgCharcoal)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            tabs.forEach { tab ->
-                                val selected = tab.id == activeTab.id
-                                Surface(
-                                    color = if (selected) ElevatedCharcoal else SurfaceCharcoal,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, if (selected) AccentBlue else BorderCharcoal),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(30.dp)
-                                        .clickable { activeTabId = tab.id }
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = tab.title,
-                                            color = if (selected) TextLight else TextMuted,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Close tab",
-                                            tint = TextMuted,
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .clickable { closeTab(tab.id) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Subtle 2dp progress indicator inside toolbar
-                    if (activeTab.isLoading) {
-                        LinearProgressIndicator(
-                            progress = { (activeTab.progress / 100f).coerceIn(0f, 1f) },
-                            color = AccentBlue,
-                            trackColor = ElevatedCharcoal,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                        )
                     }
                 }
             }
-        }
 
-        // Dismissible error banner
-        errorBanner?.let { message ->
-            Surface(
-                color = Color(0xFF3B1519),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFECACA),
-                        modifier = Modifier.weight(1f)
+            Box(modifier = Modifier.weight(1f)) {
+                if (isHome) {
+                    BrowserHomeScreen(
+                        previousSearches = previousSearches,
+                        onSubmitQueryOrUrl = { navigateTo(it) },
+                        onRemoveSearch = { item ->
+                            saveSearchHistory(previousSearches.filterNot { it == item })
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
-                    TextButton(onClick = { errorBanner = null }) {
-                        Text("Dismiss", color = Color(0xFFFECACA))
+                } else {
+                    AndroidView(
+                        factory = { webView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Centered webpage loading overlay
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !isHome && isLoading,
+                    enter = fadeIn(animationSpec = tween(180)),
+                    exit = fadeOut(animationSpec = tween(180)),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Surface(
+                        color = MenuSurface.copy(alpha = 0.90f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MenuBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = AccentBlue,
+                                trackColor = MenuBorder,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                text = "Loading...",
+                                color = TextLight,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Main content area: fills all remaining space
-        Box(modifier = Modifier.weight(1f)) {
-            if (activeTab.isHome) {
-                BrowserHomeScreen(
-                    shortcuts = AutomotiveBrowserDefaults.shortcuts,
-                    bookmarks = bookmarks,
-                    recentSites = recentSites,
-                    onNavigate = { input -> navigateInActiveTab(input) },
-                    onRemoveBookmark = { bm -> bookmarks.removeAll { it.url == bm.url } },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                val wv = getOrCreateWebView(activeTab.id)
-                AndroidView(
-                    factory = { ctx ->
-                        FrameLayout(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                        }
-                    },
-                    update = { container ->
-                        if (container.childCount != 1 || container.getChildAt(0) !== wv) {
-                            container.removeAllViews()
-                            (wv.parent as? ViewGroup)?.removeView(wv)
-                            container.addView(
-                                wv,
-                                FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        // Transparent outside-tap scrim to collapse horizontal menu
+        if (menuExpanded && !isFullscreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { menuExpanded = false }
+                    }
+            )
+        }
 
-            if (isFullscreen) {
+        // Floating Hamburger + Horizontal Expanding Toolbar (4 equally spaced actions)
+        AnimatedVisibility(
+            visible = !isFullscreen,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Surface(
-                    color = SurfaceCharcoal.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, BorderCharcoal),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(10.dp)
+                    color = MenuSurface.copy(alpha = 0.92f),
+                    shape = CircleShape,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (menuExpanded) AccentBlue else MenuBorder
+                    )
                 ) {
                     IconButton(
-                        onClick = { isFullscreen = false },
-                        modifier = Modifier.size(40.dp)
+                        onClick = {
+                            syncHistoryFromWebView()
+                            menuExpanded = !menuExpanded
+                        },
+                        modifier = Modifier.size(42.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.FullscreenExit,
-                            contentDescription = "Exit Fullscreen",
-                            tint = TextLight,
+                            imageVector = if (menuExpanded) Icons.Default.Close else Icons.Default.Menu,
+                            contentDescription = "Navigation Menu",
+                            tint = if (menuExpanded) AccentBlue else TextLight,
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+
+                AnimatedVisibility(
+                    visible = menuExpanded,
+                    enter = expandHorizontally(animationSpec = tween(220)) +
+                        fadeIn(animationSpec = tween(200)) +
+                        scaleIn(initialScale = 0.92f, animationSpec = tween(220)),
+                    exit = shrinkHorizontally(animationSpec = tween(180)) +
+                        fadeOut(animationSpec = tween(150)) +
+                        scaleOut(targetScale = 0.92f, animationSpec = tween(180))
+                ) {
+                    Surface(
+                        color = MenuSurface.copy(alpha = 0.95f),
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, MenuBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            HorizontalMenuAction(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                label = "Back",
+                                enabled = !isHome && canGoBack,
+                                onClick = {
+                                    menuExpanded = false
+                                    navigateBack()
+                                }
+                            )
+                            HorizontalMenuAction(
+                                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                                label = "Forward",
+                                enabled = !isHome && canGoForward,
+                                onClick = {
+                                    menuExpanded = false
+                                    navigateForward()
+                                }
+                            )
+                            HorizontalMenuAction(
+                                icon = if (isLoading) Icons.Default.Close else Icons.Default.Refresh,
+                                label = if (isLoading) "Stop" else "Refresh",
+                                enabled = !isHome,
+                                onClick = {
+                                    menuExpanded = false
+                                    if (isLoading) {
+                                        webView.stopLoading()
+                                        isLoading = false
+                                    } else {
+                                        errorBanner = null
+                                        isLoading = true
+                                        webView.reload()
+                                    }
+                                    syncHistoryFromWebView()
+                                }
+                            )
+                            HorizontalMenuAction(
+                                icon = Icons.Default.Fullscreen,
+                                label = "Fullscreen",
+                                enabled = true,
+                                onClick = {
+                                    menuExpanded = false
+                                    isFullscreen = true
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Minimal exit-fullscreen control when in fullscreen mode
+        AnimatedVisibility(
+            visible = isFullscreen,
+            enter = fadeIn(animationSpec = tween(180)),
+            exit = fadeOut(animationSpec = tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+        ) {
+            Surface(
+                color = MenuSurface.copy(alpha = 0.72f),
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MenuBorder)
+            ) {
+                IconButton(
+                    onClick = { isFullscreen = false },
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FullscreenExit,
+                        contentDescription = "Exit Fullscreen",
+                        tint = TextLight,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -710,34 +527,44 @@ fun AutomotiveBrowserScreen(
 }
 
 @Composable
-private fun ToolbarIconButton(
-    onClick: () -> Unit,
-    enabled: Boolean,
+private fun HorizontalMenuAction(
     icon: ImageVector,
-    description: String
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(40.dp)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = description,
-            tint = if (enabled) TextLight else TextMuted.copy(alpha = 0.35f),
-            modifier = Modifier.size(20.dp)
+            contentDescription = label,
+            tint = if (enabled) AccentBlue else TextMuted.copy(alpha = 0.45f),
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            color = if (enabled) TextLight else TextMuted.copy(alpha = 0.45f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
         )
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun createSecureWebView(
+private fun createSingleWebView(
     context: Context,
-    onProgress: (Int) -> Unit,
-    onTitle: (String) -> Unit,
-    onStarted: (url: String?, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
-    onFinished: (url: String?, title: String?, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
-    onError: (String) -> Unit,
+    mainHandler: Handler,
+    onProgress: (progress: Int, canGoBack: Boolean, canGoForward: Boolean, url: String?) -> Unit,
+    onStarted: (canGoBack: Boolean, canGoForward: Boolean, url: String?) -> Unit,
+    onHistoryUpdated: (canGoBack: Boolean, canGoForward: Boolean, url: String?) -> Unit,
+    onFinished: (canGoBack: Boolean, canGoForward: Boolean, url: String?) -> Unit,
+    onError: (message: String, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
     onShowCustomView: (View?, WebChromeClient.CustomViewCallback?) -> Unit,
     onHideCustomView: () -> Unit
 ): WebView {
@@ -761,21 +588,18 @@ private fun createSecureWebView(
 
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                onProgress(newProgress)
-            }
-
-            override fun onReceivedTitle(view: WebView?, title: String?) {
-                if (!title.isNullOrBlank()) {
-                    onTitle(title)
-                }
+                val back = view?.canGoBack() == true
+                val fwd = view?.canGoForward() == true
+                val current = view?.url
+                mainHandler.post { onProgress(newProgress, back, fwd, current) }
             }
 
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                onShowCustomView(view, callback)
+                mainHandler.post { onShowCustomView(view, callback) }
             }
 
             override fun onHideCustomView() {
-                onHideCustomView()
+                mainHandler.post { onHideCustomView() }
             }
         }
 
@@ -788,17 +612,37 @@ private fun createSecureWebView(
                 return if (UrlNavigator.isSupportedScheme(uri.scheme)) {
                     false
                 } else {
-                    onError("Blocked unsupported URI scheme: ${uri.scheme ?: "unknown"}")
+                    val back = view?.canGoBack() == true
+                    val fwd = view?.canGoForward() == true
+                    mainHandler.post {
+                        onError("Blocked unsupported URI scheme: ${uri.scheme ?: "unknown"}", back, fwd)
+                    }
                     true
                 }
             }
 
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                val back = view?.canGoBack() == true
+                val fwd = view?.canGoForward() == true
+                mainHandler.post { onHistoryUpdated(back, fwd, url) }
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                onStarted(url, view?.canGoBack() == true, view?.canGoForward() == true)
+                val back = view?.canGoBack() == true
+                val fwd = view?.canGoForward() == true
+                mainHandler.post { onStarted(back, fwd, url) }
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                val back = view?.canGoBack() == true
+                val fwd = view?.canGoForward() == true
+                mainHandler.post { onHistoryUpdated(back, fwd, url) }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                onFinished(url, view?.title, view?.canGoBack() == true, view?.canGoForward() == true)
+                val back = view?.canGoBack() == true
+                val fwd = view?.canGoForward() == true
+                mainHandler.post { onFinished(back, fwd, url) }
             }
 
             override fun onReceivedError(
@@ -807,7 +651,10 @@ private fun createSecureWebView(
                 error: WebResourceError?
             ) {
                 if (request?.isForMainFrame == true) {
-                    onError("Page error (${error?.errorCode}): ${error?.description}")
+                    val back = view?.canGoBack() == true
+                    val fwd = view?.canGoForward() == true
+                    val msg = "Page error (${error?.errorCode}): ${error?.description}"
+                    mainHandler.post { onError(msg, back, fwd) }
                 }
             }
 
@@ -817,7 +664,10 @@ private fun createSecureWebView(
                 errorResponse: WebResourceResponse?
             ) {
                 if (request?.isForMainFrame == true) {
-                    onError("HTTP ${errorResponse?.statusCode}: ${errorResponse?.reasonPhrase}")
+                    val back = view?.canGoBack() == true
+                    val fwd = view?.canGoForward() == true
+                    val msg = "HTTP ${errorResponse?.statusCode}: ${errorResponse?.reasonPhrase}"
+                    mainHandler.post { onError(msg, back, fwd) }
                 }
             }
 
@@ -827,7 +677,10 @@ private fun createSecureWebView(
                 error: SslError?
             ) {
                 handler?.cancel()
-                onError("SSL certificate error (${error?.primaryError}); connection cancelled.")
+                val back = view?.canGoBack() == true
+                val fwd = view?.canGoForward() == true
+                val msg = "SSL certificate error (${error?.primaryError}); connection cancelled."
+                mainHandler.post { onError(msg, back, fwd) }
             }
         }
     }

@@ -9,21 +9,25 @@ import org.junit.Test
 class UrlNavigatorTest {
 
     @Test
-    fun `resolveInput handles urls, domains, search queries, and unsafe schemes`() {
-        assertEquals("https://example.com", UrlNavigator.resolveInput("https://example.com"))
-        assertEquals("https://en.wikipedia.org", UrlNavigator.resolveInput("en.wikipedia.org"))
+    fun `resolveInput uses Google Search for queries and preserves direct URLs`() {
         assertEquals(
-            "https://duckduckgo.com/?q=roadbrowse+test",
-            UrlNavigator.resolveInput("roadbrowse test")
+            "https://www.google.com/search?q=hello+world",
+            UrlNavigator.resolveInput("hello world")
         )
-        assertNull(UrlNavigator.resolveInput("file:///etc/passwd"))
-        assertNull(UrlNavigator.resolveInput("javascript:alert(1)"))
+        assertEquals(
+            "https://www.google.com/search?q=android+auto+browser",
+            UrlNavigator.resolveInput("android auto browser")
+        )
+        assertEquals("https://example.com", UrlNavigator.resolveInput("example.com"))
+        assertEquals("https://example.com", UrlNavigator.resolveInput("https://example.com"))
+        assertEquals("https://google.com", UrlNavigator.resolveInput("google.com"))
     }
 
     @Test
-    fun `isHttps and extractTitleOrHost behave accurately`() {
-        assertTrue(UrlNavigator.isHttps("https://duckduckgo.com"))
-        assertFalse(UrlNavigator.isHttps("http://example.com"))
-        assertEquals("example.com", UrlNavigator.extractTitleOrHost("https://www.example.com/path"))
+    fun `unsafe schemes are blocked`() {
+        assertNull(UrlNavigator.resolveInput("file:///etc/passwd"))
+        assertNull(UrlNavigator.resolveInput("javascript:alert(1)"))
+        assertFalse(UrlNavigator.isSupportedScheme("file"))
+        assertTrue(UrlNavigator.isSupportedScheme("https"))
     }
 }
