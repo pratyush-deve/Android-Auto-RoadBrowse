@@ -23,8 +23,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "RoadBrowse"
-include(":app")
-include(":webview-experiment")
-include(":browser-experiment")
 include(":parked-game-experiment")
  
