@@ -15,3 +15,7 @@
 local.properties
 
 **/build/
+
+# Personal phase reports and internal docs (keep public README.md)
+ROADBROWSE_PHASE_*.md
+docs/
