@@ -2,6 +2,8 @@
 
 **RoadBrowse** is a Kotlin + Jetpack Compose single-`WebView` browser designed for Android Auto (`appCategory="game"` + `CAR_LAUNCHER`) while the vehicle is parked. It pairs a minimal dark automotive UI with a genuine Windows Desktop Chromium browser identity, safe external URI handling, media/DRM compatibility fixes, and built-in runtime diagnostics.
 
+![RoadBrowse Home Screen on Android Auto](assets/screenshots/home-screen.jpg)
+
 ---
 
 ## Key Features & Engineering Highlights
@@ -12,10 +14,14 @@
 - **User-Agent Client Hints (`WebSettingsCompat.setUserAgentMetadata`)**: Configures `mobile=false`, `platform="Windows"`, `platformVersion="15.0.0"`, `architecture="x86"`, `bitness=64`, `model=""`, and matching `Chromium` / `Google Chrome` brand versions when `WebViewFeature.USER_AGENT_METADATA` is supported.
 - **Persistent Toggle**: Enabled by default (`SharedPreferences`), with an in-app **Desktop / Mobile** toggle that updates the existing `WebView` in place and reloads without destroying cookies, auth sessions, or history.
 
+![Desktop Browser Identity on YouTube](assets/screenshots/youtube-desktop.jpg)
+
 ### 2. Media, EME & Cookie Compatibility (`AutomotiveBrowserScreen.kt`)
 - **Protected Media Permission**: `WebChromeClient.onPermissionRequest()` grants `PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID` exclusively on `https://` origins so EME (`com.widevine.alpha`) can initialize.
 - **Cookies & Session Persistence**: Enables `setAcceptCookie(true)` and `setAcceptThirdPartyCookies(webView, true)`, and calls `CookieManager.getInstance().flush()` on `ON_PAUSE`, `ON_STOP`, and `onPageFinished()`.
 - **Playback Settings**: Sets `mediaPlaybackRequiresUserGesture = false`, `useWideViewPort = true`, `loadWithOverviewMode = true`, and zoom controls (`displayZoomControls = false`).
+
+![Amazon Prime Video Playback](assets/screenshots/prime-video-playback.png)
 
 ### 3. Safe External URI & Intent Handling (`ExternalUriHandler.kt`)
 - Safely handles `intent://` (sanitizing `component`/`selector`, adding `CATEGORY_BROWSABLE`, falling back to `browser_fallback_url`), `market://` (with HTTPS Play Store web fallback), and resolvable app deep links.
@@ -29,6 +35,8 @@
 - Minimal Google-inspired Home screen with search/URL history suggestions.
 - Horizontally scrollable expanding toolbar with **Home**, **Back**, **Forward**, **Refresh / Stop**, **Fullscreen**, **Desktop / Mobile**, and **Diag**.
 - Tapping **Home** stops loading, pauses all `<video>`/`<audio>` elements, and calls `webView.onPause()` so no background playback continues.
+
+![Fullscreen Video Playback on Android Auto](assets/screenshots/youtube-fullscreen.jpg)
 
 ### 6. Built-In Diagnostics Overlay (`MediaDiagnosticsManager.kt`, `HotstarDiagnosticsTracker.kt`)
 - **Device Separation**: Explicitly identifies hardware (`Build.MANUFACTURER`/`MODEL`), Android version/API, `displayId`, and execution environment so phone/DHU tests are never confused with car head-unit tests.
