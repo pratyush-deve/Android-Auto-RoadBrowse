@@ -19,3 +19,11 @@ local.properties
 # Personal phase reports and internal docs (keep public README.md)
 ROADBROWSE_PHASE_*.md
 docs/
+
+# Release APK output folder & signing secrets
+parked-game-experiment/release/
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties

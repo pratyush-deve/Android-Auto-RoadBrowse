@@ -6,6 +6,43 @@
 
 ---
 
+## Download & Installation
+
+### Prebuilt APK (GitHub Releases — No Android Studio Required)
+
+1. Open the [GitHub Releases](https://github.com/pratyush-deve/Android-Auto-RoadBrowse/releases) page on your Android phone and download the `.apk` asset from the latest published release (once available).
+2. Open the downloaded `.apk` file. If prompted, allow **Install unknown apps** for your browser or file manager, then tap **Install**.
+3. Launch **RoadBrowse** from your phone's app drawer to verify it opens and loads pages cleanly.
+
+> **Note:** If you previously installed a local debug build and later install a release-signed APK (or vice versa), Android will reject the update due to a signature mismatch—uninstall the existing app first.
+
+### Android Auto Setup & Compatibility
+
+- **Minimum Requirements**: Android **8.0 (API 26)** or higher (`minSdk = 26`), **Android Auto** installed, and an up-to-date **Android System WebView**.
+- **Parked-Only Usage**: RoadBrowse is designed strictly for use while the vehicle is safely parked. Never operate a web browser while driving.
+- **Enable Android Auto Developer Mode & Unknown Sources**:
+  1. On your phone, open **Android Auto** settings (*Settings → Connected devices → Connection preferences → Android Auto*, or via the Android Auto app).
+  2. Scroll to **Version** and tap it **10 times** until Developer mode is enabled.
+  3. Open the **⋮** menu (top right) → **Developer settings**.
+  4. Enable **Unknown sources**.
+- **Device- & Host-Dependent Compatibility**:
+  - Successfully sideloading RoadBrowse and enabling **Unknown sources** does **not** guarantee that the app will appear in every Android Auto launcher.
+  - Launcher visibility depends on your Android version, the Android Auto host (`com.google.android.projection.gearhead`) policies (such as installer-provenance checks on newer Android versions), and your specific head unit or Desktop Head Unit (DHU) setup.
+
+### Build from Source (Android Studio)
+
+- **Prerequisites**: Android Studio with **Android SDK Platform 37** (`compileSdk = 37`) and **JDK 11+** (Android Studio's bundled JetBrains Runtime is sufficient).
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/pratyush-deve/Android-Auto-RoadBrowse.git
+   ```
+2. Open the `RoadBrowse` directory in **Android Studio** and wait for **Gradle sync** to complete.
+3. Select the `parked-game-experiment` run configuration and click **Run** to deploy to a connected phone or emulator.
+
+For Gradle CLI, unit tests, ADB install, and DHU commands, see [Build, Test & Run](#build-test--run) below.
+
+---
+
 ## Key Features & Engineering Highlights
 
 ### 1. Full Desktop Browser Identity (`DesktopIdentityManager.kt`)
@@ -59,6 +96,8 @@
 ---
 
 ## Build, Test & Run
+
+> **Windows:** In PowerShell or Command Prompt, replace `./gradlew` with `.\gradlew.bat`.
 
 ```bash
 # Run unit tests (21 tests across 5 suites)
